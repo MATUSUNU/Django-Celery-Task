@@ -1,0 +1,119 @@
+
+# Django and Celery
+- If a "long-running" process is part of your application's workflow,
+  rather than blocking the response, you should handle it in the background,
+  "outside the normal request/response flow".
+
+## Scenario:-
+- Perhaps your web application requires users to "submit a thumbnail"
+  (which will probably "need to be re-sized") and "confirm their email" when they register.
+  If your "application processed the image" and "sent a confirmation email directly in
+  the request handler", then the "end user would have to wait unnecessarily" for them both to
+  finish processing "before the page loads or updates".
+- Instead, you'll want to pass these processes off to a task queue and
+  "let a separate worker process deal with it".
+
+Notes:-
+- configuring "Celery and Redis" for "handling long-running processes" in a Django app
+
+## Background Tasks
+- Again, to improve user experience, long-running processes should be run "outside the
+  normal HTTP request/response" flow, in a background process.
+### Examples:
+1. Running machine learning models
+2. "Sending confirmation emails"
+3. Web scraping and crawling
+4. Analyzing data
+5. "Processing images"
+6. Generating reports
+
+Notes:-
+- AJAX (Asynchronous JavaScript and XML) is a technique that lets "web pages talk to servers"
+  "without reloading the whole page".
+
+## Our goal is to develop a "Django application" that works in "conjunction with Celery"
+  to "handle long-running processes" "outside the normal request/response" cycle.
+1. The "end user" kicks off a new task via a POST request to the server-side.
+2. "Within the view", a task is added to the queue and the task id is sent back to the client-side.
+3. Using "AJAX", the client continues to poll the server to check the status of the task
+   "while the task itself is running in the background".
+
+Notes:-
+- "Celery" has the ability to communicate and store with many different
+  "backends (Result Stores)" and "brokers (Message Transports)".
+- "Redis" can be both a "backend" and a "broker".
+
+Notes:-
+Since we'll need to manage three processes in total (Django, Redis, worker),
+we'll use Docker to simplify our workflow by wiring them up
+so that they "can all be run from one terminal window" with "a single command".
+
+## Trigger a Task
+Notes:-
+- An event handler in "project/static/main.js" is set up that listens for a button click.
+  On click, an AJAX POST request is sent to the server with the appropriate task type: 1, 2, or 3.
+
+## Celery Setup
+Notes:-
+- Celery uses a message broker -- "RabbitMQ, Redis, or AWS Simple Queue Service (SQS)" --
+  to facilitate communication between the "Celery worker" and the "web application".
+- "Messages" are added to the "broker", which are then "processed" by the "worker"(s).
+  Once done, the results are added to the "backend".
+- "Redis" will be used as both the "broker" and "backend".
+  Add both Redis and a Celery worker to the "docker-compose.yml" file
+
+Notes:-
+- Take note of `celery --app=core worker --loglevel=info`:
+  1. `celery worker` is used to start a Celery worker
+  2. `--app=core` runs the `core` Celery Application (which we'll define shortly)
+  3. `--loglevel=info` sets the logging level to info
+
+What's happening here?
+1. First, we set a default value for the "DJANGO_SETTINGS_MODULE" environment variable
+   so that Celery will know how to find the Django project.
+2. Next, we created a new Celery instance, with the name "core", and
+   assigned the value to a variable called "app".
+3. We then loaded the celery configuration values from the settings object from "django.conf".
+   We used "namespace="CELERY"" to prevent clashes with other Django settings.
+   All config settings for Celery must be prefixed with "CELERY_", in other words.
+4. Finally, "app.autodiscover_tasks()" tells Celery to look for Celery tasks
+   from applications defined in "settings.INSTALLED_APPS".
+
+
+CMDS:
+```
+- curl -F type=1 http://localhost:1337/tasks/
+- curl http://localhost:1337/tasks/25278457-0957-4b0b-b1da-2600525f812f/
+- docker compose up -d --build
+- docker compose up -d --build --scale celery=3
+- docker compose exec web python -m pytest -k "test_task and not test_home"
+- app = celery.Celery('tests', broker=CELERY_TEST_BROKER, backend=CELERY_TEST_BACKEND)
+```
+
+Example:
+```
+matyas@matusunu:$ curl -F type=1 http://localhost:1337/tasks/
+{
+  "task_id": "724ebcfc-4670-462d-a9ce-147f8c47740b"
+}
+matyas@matusunu:$ curl http://localhost:1337curl http://localhost:1337/tasks/724ebcfc-4670-462d-a9ce-147f8c47740b/
+{
+  "task_id": "724ebcfc-4670-462d-a9ce-147f8c47740b",
+  "task_status": "SUCCESS",
+  "task_result": true
+}
+matyas@matusunu:$
+```
+
+Notes:-
+- Update the celery service, in "docker-compose.yml", so that Celery logs are dumped to a log file.
+
+
+## Flower Dashboard
+- "Flower" is a lightweight, real-time, web-based "monitoring tool for Celery".
+  You can "monitor currently running tasks", "increase or decrease the worker pool",
+  "view graphs" and "a number of statistics", to name a few.
+
+Notes:-
+- Keep in mind that this test uses the "same broker and backend" used in development.
+  You may want to instantiate a new Celery app for testing.
